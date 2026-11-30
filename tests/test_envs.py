@@ -51,6 +51,15 @@ def test_ray_bundle_indices_is_not_compile_factor(monkeypatch: pytest.MonkeyPatc
     assert "VLLM_RAY_BUNDLE_INDICES" not in envs.compile_factors()
 
 
+def test_flashinfer_moe_ep_bootstrap_group_is_not_compile_factor(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # Only picks the process group of FlashInfer's one-time bootstrap.
+    monkeypatch.setenv("VLLM_FLASHINFER_MOE_EP_BOOTSTRAP_GROUP", "device")
+
+    assert "VLLM_FLASHINFER_MOE_EP_BOOTSTRAP_GROUP" not in envs.compile_factors()
+
+
 def test_chat_template_fuel_is_not_compile_factor(monkeypatch: pytest.MonkeyPatch):
     # Only bounds chat template rendering in the Rust frontend.
     monkeypatch.setenv("VLLM_CHAT_TEMPLATE_FUEL", "2000000")

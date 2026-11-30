@@ -175,6 +175,25 @@ Behavior:
 - Draft and MTP expert layers use the target's `--moe-backend` unless `--speculative-config` sets `moe_backend` and the speculative method applies it; DSpark does not, so its drafts always use the target's. For example, with DeepSeek-V4.1-Flash-NVFP4 and `--speculative-config '{"method": "dspark", ...}'`, both the target's NVFP4 experts and the draft's MXFP4 experts run on this backend.
 - Not supported on SM107 with this backend: EPLB, and reloading weights (`reload_weights`). The `flashinfer_moe_ep_mega_deep_gemm` backend does not support SM107.
 
+### FlashInfer MegaMoE on Hopper
+
+`--moe-backend flashinfer_moe_ep_cutedsl --enable-expert-parallel` runs FlashInfer's CuTeDSL MegaMoE on Hopper (SM90) GPUs for block-FP8, MXFP4 and NVFP4 expert checkpoints, with FP8 activations. There is nothing to configure.
+
+- The megakernel's token buffers hold 64, 256 and 1024 tokens with `flashinfer-python` 0.7.4; a FlashInfer that provides capacities for the layer replaces them.
+- With sequence-parallel MoE and EP over the TP group, each rank's buffers hold `max_num_batched_tokens / tensor_parallel_size` rows.
+- EPLB is not supported with MXFP4 or NVFP4 experts.
+
+### FlashInfer MegaMoE memory
+
+The FlashInfer MoE-EP megakernels (`--moe-backend flashinfer_moe_ep_*`) hold device memory outside PyTorch (the NVSHMEM runtime and NCCL communicators), which vLLM counts as consumed when it sizes the KV cache. The settings below return part of that memory to the KV cache. None of them changes a kernel or an output.
+
+- `VLLM_FLASHINFER_MOE_EP_BOOTSTRAP_GROUP=cpu|device`: the EP process group FlashInfer bootstraps over. With `cpu` FlashInfer's bootstrap creates no NCCL communicator for the EP group (526 MiB per GPU on H200, unless EPLB is enabled). Default: `cpu` on Hopper (SM90), `device` on every other GPU, where `cpu` has not been tested.
+- `NVSHMEM_DISABLE_NCCL=1`: NVSHMEM creates no NCCL communicators for its predefined teams. The megakernels call no NVSHMEM collective, and PyTorch's own NCCL process groups are not affected.
+- `NVSHMEM_CUMEM_GRANULARITY=134217728`: NVSHMEM commits its symmetric heap in 128 MiB chunks instead of 512 MiB.
+- `NVSHMEM_MAX_TEAMS=8`: NVSHMEM reserves synchronization space on the symmetric heap for 8 team slots instead of 32. Raise it if NVSHMEM reports `No more teams available` at initialization.
+
+Export the `NVSHMEM_*` variables before vLLM starts, so that every worker inherits them. Together they returned about 2 GiB per GPU on H200. They have been used on Hopper only.
+
 ## Multi-Node Deployment
 
 For multi-node deployment, use the DeepEP communication kernel with one of two modes (see [Backend Selection Guide](#backend-selection-guide) above).
