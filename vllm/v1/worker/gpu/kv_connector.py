@@ -30,6 +30,13 @@ if TYPE_CHECKING:
 class KVConnector:
     """KVConnector interface used by GPUModelRunner."""
 
+    def start_sync_loads(
+        self,
+        scheduler_output: "SchedulerOutput",
+        input_batch: "InputBatch",
+    ) -> None:
+        pass
+
     def pre_forward(
         self,
         scheduler_output: "SchedulerOutput",
@@ -74,6 +81,8 @@ class ActiveKVConnector(KVConnector):
 
         self._pending_load_kwargs: dict[str, Any] | None = None
         self._disabled = False
+        # The step whose sync loads start_sync_loads() already started.
+        self._sync_loads_started_for: SchedulerOutput | None = None
 
         # A KV producer reports each new request's M-RoPE position delta so the
         # scheduler can pass it on to the decode instance.
@@ -91,6 +100,11 @@ class ActiveKVConnector(KVConnector):
     ) -> None:
         if self._disabled:
             return
+        started_for = self._sync_loads_started_for
+        self._sync_loads_started_for = None
+        if started_for is scheduler_output:
+            # Bound and started before state preparation.
+            return
 
         kv_connector_metadata = scheduler_output.kv_connector_metadata
         assert kv_connector_metadata is not None
@@ -105,6 +119,34 @@ class ActiveKVConnector(KVConnector):
             self._start_load_kv()
         # Otherwise start the async load after forward to keep submission
         # off the critical path.
+
+    def start_sync_loads(
+        self,
+        scheduler_output: "SchedulerOutput",
+        input_batch: "InputBatch",
+    ) -> None:
+        """Start this step's sync loads before the runner prepares its state.
+
+        State preparation may read loaded blocks (the Mamba prefix-cache
+        pre-copy reads each request's cache-hit block), so a sync load must
+        land first. Only connectors that can start loads without attention
+        metadata do this; the others keep starting them in pre_forward().
+        """
+        if (
+            self._disabled
+            or not scheduler_output.has_sync_kv_loads
+            or not self.kv_connector.starts_sync_loads_before_state_prep
+        ):
+            return
+        kv_connector_metadata = scheduler_output.kv_connector_metadata
+        assert kv_connector_metadata is not None
+        self.kv_connector.handle_preemptions(kv_connector_metadata)
+        self.kv_connector.bind_connector_metadata(kv_connector_metadata)
+        self._pending_load_kwargs = self._build_load_kwargs(
+            scheduler_output, input_batch, None
+        )
+        self._start_load_kv()
+        self._sync_loads_started_for = scheduler_output
 
     @staticmethod
     def _build_load_kwargs(
