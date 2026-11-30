@@ -225,6 +225,12 @@ class MultiConnector(KVConnectorBase_V1, SupportsHMA):
             c.supports_divergent_local_hybrid_hits for c in self._connectors
         )
 
+    @property
+    def starts_sync_loads_before_state_prep(self) -> bool:
+        return bool(self._connectors) and all(
+            c.starts_sync_loads_before_state_prep for c in self._connectors
+        )
+
     @classmethod
     def supports_lookahead_block_hashes(
         cls, kv_transfer_config: "KVTransferConfig"
