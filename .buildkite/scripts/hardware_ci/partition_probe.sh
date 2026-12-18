@@ -8,8 +8,9 @@
 #   aiter  the exact path aiter#8224 76f52d0e reads (torch PCI ids -> <dom:bus:dev>.0)
 #   Q3     stock amd-smi vs amd-smi built from PR 16302 head and from its merge base
 set -u
-PR_SHA=${PPROBE_PR_SHA:-deaeefae7e93b0e691c6fe5705604002de1c8536}
-BASE_SHA=${PPROBE_BASE_SHA:-918afaed89f01f2168daf15a9e2e86475ccb90f9}
+PR_SHA=${PPROBE_PR_SHA:-refs/pull/16302/head}
+BASE_SHA=${PPROBE_BASE_SHA:-f6cca211038c019b7f76c5148267fb0fb2dd46ec}
+SDK_DEV=${SDK_DEV:-$(python3 -c 'import os, _rocm_sdk_devel as m; print(os.path.dirname(m.__file__))' 2>/dev/null)}
 WORK=${PPROBE_WORK:-${TMPDIR:-/tmp}/pprobe}
 ATTRS=(current_compute_partition available_compute_partition
   compute_partition_config/supported_xcp_configs current_memory_partition
@@ -140,10 +141,11 @@ first() {  # first value of key $2 in the "$1 partition_current" CLI line
           && git config core.sparseCheckout true && git sparse-checkout init --cone \
           && git sparse-checkout set projects/amdsmi \
           && git fetch -q --filter=blob:none --depth 1 origin "$sha" && git checkout -q FETCH_HEAD \
-          && [[ $(git rev-parse HEAD) == "$sha" ]]) >"$WORK/fetch-$name.log" 2>&1; then
+          && { [[ $sha == refs/* ]] || [[ $(git rev-parse HEAD) == "$sha" ]]; }) >"$WORK/fetch-$name.log" 2>&1; then
         p build "$name sha=$sha FETCH_FAILED $(tail -2 "$WORK/fetch-$name.log" | tr '\n' ' ')"; continue
       fi
       t1=$SECONDS
+      sha=$(git -C "$src" rev-parse HEAD)
       if ! { cmake -S "$src/projects/amdsmi" -B "$WORK/build-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_INSTALL_PREFIX="$WORK/inst-$name" -DENABLE_ESMI_LIB=OFF -DBUILD_CUID=OFF -DBUILD_TESTS=OFF \
           -DCMAKE_PREFIX_PATH="${SDK_DEV:-/nonexistent}/lib/rocm_sysdeps" \
