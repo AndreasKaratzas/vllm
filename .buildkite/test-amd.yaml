@@ -6742,3 +6742,29 @@ steps:
   - tests/evals/gsm8k/
   commands:
   - VLLM_ROCM_USE_AITER=1 pytest -s -v tests/evals/gsm8k/test_gsm8k_correctness.py --config-list-file=configs/models-gfx1201.txt
+
+# [DO NOT MERGE] Throwaway DPX partition probe (rocm-systems#16302, aiter#8224).
+# Rendered only with AMD_MIRROR_HW=amdpprobe, so no other step runs in that build.
+- label: ":amd: (MI300 DPX) Partition probe %N"
+  timeout_in_minutes: 20
+  mirror_hardwares: [amdpprobe]
+  dind: false
+  agent_pool: mi300_dpx
+  parallelism: 8
+  working_dir: "/vllm-workspace/"
+  source_file_dependencies:
+  - .buildkite/scripts/hardware_ci/partition_probe.sh
+  commands:
+  - bash .buildkite/scripts/hardware_ci/partition_probe.sh
+
+- label: ":amd: (MI355 DPX) Partition probe %N"
+  timeout_in_minutes: 20
+  mirror_hardwares: [amdpprobe]
+  dind: false
+  agent_pool: mi355_dpx
+  parallelism: 8
+  working_dir: "/vllm-workspace/"
+  source_file_dependencies:
+  - .buildkite/scripts/hardware_ci/partition_probe.sh
+  commands:
+  - bash .buildkite/scripts/hardware_ci/partition_probe.sh
